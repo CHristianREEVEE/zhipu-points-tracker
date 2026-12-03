@@ -105,6 +105,13 @@ body{
 .tok{display:flex;align-items:center;gap:10px;font-size:13px;color:#8b94a7;padding:14px 16px}
 .dot{width:8px;height:8px;border-radius:50%;background:#ff7d8a;flex-shrink:0}
 .dot.ok{background:#5ce8b5;box-shadow:0 0 8px rgba(92,232,181,.8)}
+.dot.warn{background:#ffce5c;box-shadow:0 0 8px rgba(255,206,92,.8)}
+/* RT 呼吸灯（2026-12-03）：绿=安全 / 黄≤14天 / 红≤3天或断链 */
+.breath{width:11px;height:11px;border-radius:50%;display:inline-block;margin-right:9px;vertical-align:-1px;animation:breath 2.6s ease-in-out infinite}
+.breath.g{background:#5ce8b5;box-shadow:0 0 12px rgba(92,232,181,.9)}
+.breath.y{background:#ffce5c;box-shadow:0 0 12px rgba(255,206,92,.9)}
+.breath.r{background:#ff7d8a;box-shadow:0 0 12px rgba(255,125,138,.9);animation-duration:1.2s}
+@keyframes breath{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.7);opacity:.5}}
 .copybox{
   background:rgba(0,0,0,.35);border:1px dashed rgba(255,255,255,.2);border-radius:12px;
   padding:10px 12px;font-size:11px;color:#9db3e8;word-break:break-all;line-height:1.5;
@@ -139,7 +146,7 @@ ol.steps{padding-left:20px;font-size:13px;color:#aab3c5;line-height:1.9}
   <!-- 主界面 -->
   <div id="app">
     <div class="top">
-      <div class="t">积分面板</div>
+      <div class="t"><span class="breath g" id="breath"></span><span id="ttl">积分面板</span></div>
       <div class="rowbtns">
         <button class="icobtn" onclick="doRefresh()" id="refBtn" title="刷新">⟳</button>
       </div>
@@ -281,7 +288,8 @@ async function load(){
     try{ d=await decryptSnap(key); MODE='offline'; }catch(e){ return; }
   }
   document.title = MODE==='offline' ? '积分面板 · 快照' : '积分面板';
-  document.querySelector('#app .top .t').textContent = MODE==='offline' ? '积分面板 · 离线快照' : '积分面板';
+  const ttlEl=document.getElementById('ttl');
+  if(ttlEl) ttlEl.textContent = MODE==='offline' ? '积分面板 · 离线快照' : '积分面板';
 
   // 余额
   const score=d.member?.left_score;
@@ -346,18 +354,34 @@ async function load(){
   // 令牌状态
   const tc=document.getElementById('tokenCard');
   const dot=document.getElementById('tokDot');
+  const rtl=d.rt_days_left;   // RT 剩余天数（worker 解 JWT 算出）
+  const live = MODE==='offline' ? true : (d.token_ok && d.updated_at && Date.now()/1000-d.updated_at<1800);
   if(MODE==='offline'){
     dot.className='dot';
     document.getElementById('tokText').textContent='离线快照模式 · 数据截至 '+(d.updated_at?ts2str(d.updated_at):'未知')+'（worker 离线或你正在 GitHub Pages 兜底版）';
   }
-  else if(d.token_ok && d.updated_at && Date.now()/1000-d.updated_at<1800){
-    dot.className='dot ok';
-    document.getElementById('tokText').textContent='令牌正常 · 自动每 5 分钟抓取';
+  else if(live){
+    if(rtl!=null && rtl<=14){
+      dot.className='dot warn';
+      document.getElementById('tokText').textContent='令牌正常 · RT 还有 '+rtl+' 天到期 — 记得重新上报一次 cookie 续 180 天';
+    }else{
+      dot.className='dot ok';
+      document.getElementById('tokText').textContent='令牌正常 · 自动每 5 分钟抓取'+(rtl!=null?(' · RT 剩 '+rtl+' 天'):'');
+    }
   }else{
     dot.className='dot';
     document.getElementById('tokText').textContent=d.updated_at
       ?('令牌可能过期（'+(d.last_err||'上次拉取失败')+'）— 重新上报一次即可')
       :'等待令牌上报（首次使用必做，见下方）';
+  }
+  // RT 呼吸灯（与令牌卡同源）：红=断链或≤3天 / 黄=≤14天 / 绿=安全
+  const bl=document.getElementById('breath');
+  if(bl){
+    let bcls='g';
+    if(!live && MODE!=='offline') bcls='r';
+    else if(rtl!=null && rtl<=3) bcls='r';
+    else if(rtl!=null && rtl<=14) bcls='y';
+    bl.className='breath '+bcls;
   }
   document.getElementById('bmCode').textContent=BM;
 }
@@ -525,4 +549,5 @@ function copyBM(){
 </script>
 </body>
 </html>
+
 
